@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Kundenfahrten</title>
-<meta name="description" content="Kundenfahrten mit GPS erfassen, 30-km-Regel prüfen, km-Logbuch für Perk.">
-<meta name="theme-color" content="#16191c">
+<meta name="description" content="Kundenfahrten mit GPS erfassen, 30-km-Regel auf der Karte prüfen, km-Logbuch für Perk.">
+<meta name="theme-color" content="#0e1113">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,175 +13,245 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--card:light-dark(#fff,#22272b);--ink:light-dark(#0b0c0d,#f1f3f5);--mute:light-dark(#4b545c,#a3acb4);--line:light-dark(#b9c1c8,#363d43);--field:light-dark(#f6f8f9,#1a1e21);--red:#e8251a}
+:root{
+  color-scheme:dark light;
+  --bg:#0e1113;--card:#1b2024;--card2:#232a2f;--ink:#f3f5f7;--mute:#97a1aa;--line:#2c3439;
+  --red:#ff3b30;--red2:#ff6a5f;--redsoft:rgba(255,59,48,.14);--green:#34c759;--greensoft:rgba(52,199,89,.15);
+  --shadow:0 10px 30px rgba(0,0,0,.35);--r:22px;
+}
+@media(prefers-color-scheme:light){:root{
+  --bg:#f2f3f5;--card:#fff;--card2:#f1f2f4;--ink:#101315;--mute:#6b747c;--line:#e2e5e8;
+  --redsoft:rgba(255,59,48,.10);--greensoft:rgba(52,199,89,.13);--green:#1f9d45;--shadow:0 8px 24px rgba(16,19,21,.08);
+}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{background:var(--bg)}
-body{margin:0;color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;overflow-x:clip}
-main{max-width:560px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom))}
-h1,h2{font-family:-apple-system,"SF Pro Display",Inter,sans-serif;line-height:1.05;margin:0;font-weight:700}
-h1{font-size:32px;margin:8px 0 4px}
-h2{font-size:22px;margin:0 0 10px}
+body{margin:0;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+main{max-width:560px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:flex-end;justify-content:space-between;margin:14px 2px}
+h1{font:800 34px/1.05 -apple-system,"SF Pro Display",Inter,sans-serif;letter-spacing:-.02em;margin:0}
+.date{color:var(--mute);font-size:14px;font-weight:600}
+h2{font:700 22px/1.15 -apple-system,"SF Pro Display",Inter,sans-serif;letter-spacing:-.01em;margin:0}
+h3{font-size:15px;color:var(--mute);font-weight:600;margin:22px 4px 8px}
 p{margin:0 0 8px}
 .mute{color:var(--mute);font-size:14px}
-.card{background:var(--card);border-radius:14px;padding:16px;margin:12px 0}
-.seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px}
-.seg.big button{height:72px;font-size:20px}
-button{font:600 17px inherit;font-family:inherit;min-height:48px;border-radius:12px;border:2px solid var(--ink);background:transparent;color:var(--ink);padding:0 12px;cursor:pointer}
-button.on{background:var(--ink);color:var(--card)}
-button.go{width:100%;height:64px;background:var(--red);border-color:var(--red);color:#fff;font-size:20px}
-button.go:disabled{opacity:.45}
-button.small{min-height:40px;font-size:15px;border-width:1px}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
-label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
-input,select{width:100%;font:16px inherit;font-family:inherit;min-height:48px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink)}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.chk{display:flex;gap:10px;align-items:center;font-weight:500;margin:14px 0 6px}
-.chk input{width:24px;height:24px;min-height:0;flex:none}
-nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(3,1fr);background:#0b0c0d;padding-bottom:env(safe-area-inset-bottom)}
-nav button{border:0;border-radius:0;color:#d5dbe0;height:60px;font-size:15px}
-nav button.on{background:var(--red);color:#fff}
-.verdict{border-radius:12px;padding:14px;margin:12px 0;font-weight:600;font-size:18px;line-height:1.3}
-.verdict.yes{background:var(--ink);color:var(--card)}
-.verdict.no{border:2px dashed var(--mute)}
-.gps{display:flex;align-items:baseline;gap:10px;margin:12px 0 4px}
-.gps b{font-size:44px;line-height:1;font-weight:700}
-.dot{width:12px;height:12px;border-radius:50%;background:var(--mute);display:inline-block;flex:none;align-self:center}
-.dot.live{background:var(--red);animation:p 1.4s ease-in-out infinite}
-@keyframes p{50%{opacity:.3}}
-.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:15px}
-.kv b{font-weight:600;text-align:right}
-.trip{border-top:1px solid var(--line);padding:12px 0}
-.trip:first-child{border-top:0}
-.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
-.tag.r{background:var(--red);border-color:var(--red);color:#fff}
-.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
-.sum div{background:var(--bg);border-radius:10px;padding:10px}
-.sum b{display:block;font-size:22px;line-height:1.1}
+.card{background:var(--card);border-radius:var(--r);padding:18px;margin:0 0 14px;box-shadow:var(--shadow)}
+svg:has(> use){width:22px;height:22px;flex:none}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.mode{display:flex;flex-direction:column;align-items:flex-start;gap:14px;height:118px;padding:16px;border-radius:var(--r);border:0;background:var(--card);color:var(--ink);box-shadow:var(--shadow);font:700 19px/1.2 inherit;font-family:inherit;text-align:left;cursor:pointer;transition:transform .15s,background .15s}
+.mode svg{width:34px;height:34px;padding:7px;border-radius:12px;background:var(--card2);color:var(--mute);box-sizing:content-box}
+.mode small{display:block;font-size:13px;font-weight:500;color:var(--mute);margin-top:2px}
+.mode.on{background:var(--red);color:#fff}
+.mode.on svg{background:rgba(255,255,255,.2);color:#fff}
+.mode.on small{color:rgba(255,255,255,.85)}
+.mode:active{transform:scale(.97)}
+.field{display:flex;align-items:center;gap:12px;padding:2px 0}
+.field+.field{border-top:1px solid var(--line)}
+.field svg{color:var(--mute)}
+.field label{position:absolute;left:-9999px}
+input,select{width:100%;font:17px inherit;font-family:inherit;min-height:52px;padding:10px 0;border:0;background:transparent;color:var(--ink);outline:none}
+input::placeholder{color:var(--mute)}
+.inbox{background:var(--card2);border-radius:14px;padding:0 14px;margin-top:6px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--card2);border-radius:14px;padding:4px;gap:4px;margin-top:6px}
+.seg button{min-height:40px;border:0;border-radius:10px;background:transparent;color:var(--mute);font:600 15px inherit;font-family:inherit;cursor:pointer}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.lbl{font-size:13px;font-weight:600;color:var(--mute);margin:16px 0 0}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;font-weight:500}
+.switch input{appearance:none;-webkit-appearance:none;width:52px;height:32px;min-height:0;border-radius:99px;background:var(--line);position:relative;cursor:pointer;flex:none;padding:0;transition:background .2s}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .2s}
+.switch input:checked{background:var(--green)}
+.switch input:checked::after{transform:translateX(20px)}
+.go{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:62px;border:0;border-radius:18px;background:var(--red);color:#fff;font:700 19px inherit;font-family:inherit;cursor:pointer;box-shadow:0 10px 24px rgba(255,59,48,.35);transition:transform .15s,opacity .2s}
+.go:active{transform:scale(.98)}
+.go:disabled{opacity:.35;box-shadow:none}
+.go.dark{background:var(--ink);color:var(--bg);box-shadow:var(--shadow)}
+.ghost{min-height:44px;border:0;border-radius:12px;background:var(--card2);color:var(--ink);font:600 15px inherit;font-family:inherit;padding:0 14px;cursor:pointer}
+.ghost.warn{color:var(--red)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red2);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>.ghost{flex:1}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,1fr);gap:4px;width:min(92vw,420px);padding:6px;border-radius:24px;background:rgba(30,35,39,.75);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);box-shadow:0 12px 30px rgba(0,0,0,.35);z-index:1000}
+@media(prefers-color-scheme:light){nav{background:rgba(255,255,255,.8)}}
+nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;border-radius:18px;background:transparent;color:var(--mute);height:56px;font:600 12px inherit;font-family:inherit;cursor:pointer}
+nav button.on{background:var(--redsoft);color:var(--red)}
+.live{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--red)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute);display:inline-block;flex:none}
+.dot.on{background:var(--red);animation:p 1.6s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(255,59,48,.6)}70%,100%{box-shadow:0 0 0 10px rgba(255,59,48,0)}}
+.odo{display:flex;align-items:baseline;gap:8px;margin:14px 0 2px}
+.odo b{font:800 56px/1 -apple-system,"SF Pro Display",Inter,sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.verdict{display:flex;gap:12px;align-items:flex-start;border-radius:18px;padding:14px;margin:14px 0 12px;font-weight:700;font-size:17px;line-height:1.3}
+.verdict svg{width:26px;height:26px}
+.verdict.yes{background:var(--greensoft);color:var(--green)}
+.verdict.no{background:var(--card2);color:var(--ink)}
+.verdict small{display:block;font-weight:500;font-size:14px;color:var(--mute);margin-top:2px}
+.map{height:260px;border-radius:18px;overflow:hidden;margin:4px 0 8px;background:var(--card2);position:relative;z-index:0}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin:0 2px 12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 4px}
+.stats div{background:var(--card2);border-radius:14px;padding:10px 12px}
+.stats span{display:block;font-size:12px;color:var(--mute);font-weight:600}
+.stats b{display:block;font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.leaflet-container{font:inherit;background:var(--card2)}
+.pin{width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.sumhero{background:linear-gradient(135deg,#ff3b30,#ff6a3d);color:#fff;border-radius:var(--r);padding:20px;margin-bottom:14px;box-shadow:0 14px 30px rgba(255,59,48,.3)}
+.sumhero .big{font:800 44px/1 -apple-system,"SF Pro Display",Inter,sans-serif;letter-spacing:-.02em;margin:6px 0 6px}
+.sumhero .sub{opacity:.9;font-size:14px}
+.sumhero .row{margin-top:14px}
+.sumhero .ghost{background:rgba(255,255,255,.22);color:#fff}
+.trip{display:flex;gap:12px;align-items:center;padding:12px 0}
+.trip+.trip{border-top:1px solid var(--line)}
+.ticon{width:44px;height:44px;border-radius:14px;background:var(--card2);display:grid;place-items:center;flex:none;color:var(--mute)}
+.ticon.r{background:var(--redsoft);color:var(--red)}
+.tmain{flex:1}
+.tmain b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tmain span{display:block;font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tright{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tright small{display:block;font-size:12px;color:var(--mute);font-weight:500}
+.tdel{border:0;background:transparent;color:var(--mute);width:36px;height:36px;border-radius:10px;cursor:pointer;display:grid;place-items:center;flex:none}
+.tdel svg{pointer-events:none;width:18px;height:18px}
+.tdel.c{background:var(--red);color:#fff}
+.linkbtn{border:0;background:var(--redsoft);color:var(--red);font:600 13px inherit;font-family:inherit;border-radius:99px;padding:6px 10px;cursor:pointer}
+select.q{appearance:none;-webkit-appearance:none;background:var(--card);border-radius:14px;padding:0 14px;font-weight:600;box-shadow:var(--shadow);margin-bottom:14px}
 .hide{display:none!important}
 .spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--red);border-radius:50%;animation:s 1s linear infinite;vertical-align:-3px;margin-right:8px}
 @keyframes s{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.spin,.dot.live{animation:none}}
-#toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;font-weight:600;max-width:90vw;z-index:9}
-.ok{color:light-dark(#0a7a2f,#5fd48a);font-weight:600}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:14px;font-weight:600;max-width:90vw;z-index:1001;box-shadow:var(--shadow)}
+.ok{color:var(--green);font-weight:600}
+.hint{display:flex;gap:10px;align-items:center;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:14px;font-size:14px;color:var(--mute)}
+.kmedit{display:flex;align-items:center;gap:10px;background:var(--card2);border-radius:14px;padding:0 14px;margin-top:10px}
+.kmedit span{font-size:14px;color:var(--mute);white-space:nowrap}
+.kmedit input{text-align:right;font-weight:700}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><path d="M5 12h14"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></symbol>
+  <symbol id="i-train" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M9 21l-2-3M15 21l2-3"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-6h6v6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></symbol>
+  <symbol id="i-road" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 9 4M20 20 15 4M12 6v2M12 11v2M12 16v2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+</svg>
 <main>
   <section id="v-fahrt">
-    <h1>Kundenfahrt</h1>
-    <p class="mute" id="installHint"></p>
+    <header><h1 id="fTitle">Neue Fahrt</h1><span class="date" id="today"></span></header>
+    <div class="hint hide" id="installHint"><svg><use href="#i-pin"/></svg><span>In Safari „Teilen“ und „Zum Home-Bildschirm“ tippen, dann läuft es wie eine App.</span></div>
 
     <div id="done" class="card hide"></div>
 
     <div id="newTrip">
-      <div class="card">
-        <div class="seg big" id="modeSeg">
-          <button type="button" data-mode="auto">Auto</button>
-          <button type="button" data-mode="oev">ÖV</button>
-        </div>
-        <label for="kunde">Kunde</label>
-        <input id="kunde" list="kundenList" autocomplete="off" placeholder="z.B. Muster AG">
-        <datalist id="kundenList"></datalist>
-        <label for="ziel">Wohin (Adresse oder Ort)</label>
-        <input id="ziel" list="zielList" autocomplete="off" placeholder="z.B. Bahnhofstrasse 1, Winterthur">
-        <datalist id="zielList"></datalist>
-        <label>Start ab</label>
-        <div class="seg" id="fromSeg">
-          <button type="button" class="small" data-from="buero">Büro</button>
-          <button type="button" class="small" data-from="home">Zuhause</button>
-          <button type="button" class="small" data-from="gps">Hier (GPS)</button>
-        </div>
-        <label class="chk"><input type="checkbox" id="retour" checked> Hin und zurück</label>
+      <div class="modes" id="modeSeg">
+        <button type="button" class="mode" data-mode="auto"><svg><use href="#i-car"/></svg><span>Auto<small>0.75 CHF/km</small></span></button>
+        <button type="button" class="mode" data-mode="oev"><svg><use href="#i-train"/></svg><span>ÖV<small>Billett in Perk</small></span></button>
       </div>
-      <button class="go" id="startBtn" disabled>Fahrt starten</button>
-      <p class="mute" id="startHint" style="margin-top:8px">Zuerst Auto oder ÖV wählen und Kunde und Ziel eingeben.</p>
+      <div class="card">
+        <div class="field"><svg><use href="#i-user"/></svg><label for="kunde">Kunde</label><input id="kunde" list="kundenList" autocomplete="off" placeholder="Kunde"></div>
+        <datalist id="kundenList"></datalist>
+        <div class="field"><svg><use href="#i-pin"/></svg><label for="ziel">Ziel</label><input id="ziel" list="zielList" autocomplete="off" placeholder="Ziel (Adresse oder Ort)"></div>
+        <datalist id="zielList"></datalist>
+        <p class="lbl">Start ab</p>
+        <div class="seg" id="fromSeg">
+          <button type="button" data-from="buero">Büro</button>
+          <button type="button" data-from="home">Zuhause</button>
+          <button type="button" data-from="gps">Hier</button>
+        </div>
+        <label class="switch">Hin und zurück <input type="checkbox" id="retour" checked></label>
+      </div>
+      <button class="go" id="startBtn" disabled><svg><use href="#i-play"/></svg>Fahrt starten</button>
+      <p class="mute" id="startHint" style="margin:10px 4px 0;text-align:center">Auto oder ÖV wählen, Kunde und Ziel eingeben.</p>
     </div>
 
     <div id="active" class="hide">
       <div class="card">
         <div class="row" style="justify-content:space-between">
-          <span class="tag r" id="aMode"></span>
+          <span class="live"><span class="dot" id="gDot"></span><span id="aMode"></span></span>
           <span class="mute" id="aTime"></span>
         </div>
-        <h2 style="margin-top:10px" id="aKunde"></h2>
-        <p class="mute" id="aZiel"></p>
-        <div class="gps"><span class="dot" id="gDot"></span><b id="gKm">0.0</b><span>km per GPS</span></div>
-        <p class="mute" id="gInfo"></p>
+        <h2 style="margin-top:12px" id="aKunde"></h2>
+        <p class="mute" id="aZiel" style="margin:2px 0 0"></p>
+        <div class="odo"><b id="gKm">0.0</b><span class="mute">km per GPS</span></div>
+        <p class="mute" id="gInfo" style="margin:0"></p>
         <div id="aCalc"></div>
       </div>
-      <button class="go" id="endBtn">Fahrt beenden</button>
-      <div class="row" style="margin-top:8px;justify-content:space-between">
-        <button class="small" id="recalcBtn">Distanz neu berechnen</button>
-        <button class="small" id="cancelBtn">Fahrt verwerfen</button>
+      <button class="go dark" id="endBtn"><svg><use href="#i-stop"/></svg>Fahrt beenden</button>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" id="recalcBtn">Neu berechnen</button>
+        <button class="ghost warn" id="cancelBtn">Verwerfen</button>
       </div>
     </div>
-
   </section>
 
   <section id="v-log" class="hide">
-    <h1>Logbuch</h1>
-    <div class="row" style="margin:8px 0">
-      <select id="quarter" aria-label="Quartal" style="flex:1"></select>
-    </div>
-    <div class="card">
-      <div class="sum">
-        <div><span class="mute">Auto-km abrechenbar</span><b id="sKm">0</b></div>
-        <div><span class="mute">CHF (0.75/km)</span><b id="sChf">0.00</b></div>
-        <div><span class="mute">ÖV-Fahrten</span><b id="sOev">0</b></div>
-      </div>
-      <p class="mute">Für das Quartalsformular in Perk. Frist: 10. des Folgemonats nach Quartalsende.</p>
+    <header><h1>Logbuch</h1></header>
+    <select id="quarter" class="q" aria-label="Quartal"></select>
+    <div class="sumhero">
+      <div class="sub">Abrechenbar mit dem Auto</div>
+      <div class="big">CHF <span id="sChf">0.00</span></div>
+      <div class="sub"><span id="sKm">0</span> km · <span id="sOev">0</span> ÖV-Fahrten · Frist 10. nach Quartalsende</div>
       <div class="row">
-        <button class="small" id="dlBtn">CSV teilen / sichern</button>
-        <button class="small" id="copyBtn">Als Text kopieren</button>
+        <button class="ghost" id="dlBtn">CSV teilen</button>
+        <button class="ghost" id="copyBtn">Kopieren</button>
       </div>
     </div>
     <div class="card" id="tripList"></div>
   </section>
 
   <section id="v-set" class="hide">
-    <h1>Einstellungen</h1>
-    <p class="mute">Einmal ausfüllen. Wird für die 30-km-Regel gebraucht.</p>
+    <header><h1>Einstellungen</h1></header>
     <div class="card">
-      <label class="chk"><input type="checkbox" id="ms" checked> Ich bin Management oder Sales (500er-Pauschale)</label>
-      <p class="mute">Nur dann gilt die 30-km-Regel. Sonst ist jede Kundenfahrt abrechenbar.</p>
-      <label for="office">Büro-Adresse (Zürich)</label>
-      <input id="office" placeholder="Strasse Nr, PLZ Zürich">
-      <p class="mute" id="officeOk"></p>
-      <button class="small" data-here="office">Aktuellen Standort als Büro</button>
-      <label for="home">Wohnadresse</label>
-      <input id="home" placeholder="Strasse Nr, PLZ Ort">
-      <p class="mute" id="homeOk"></p>
-      <button class="small" data-here="home">Aktuellen Standort als Zuhause</button>
-      <label class="chk"><input type="checkbox" id="awake" checked> Bildschirm während der Fahrt anlassen (genaueres GPS)</label>
-      <button class="go" id="saveSet" style="margin-top:16px">Speichern</button>
+      <label class="switch" style="margin-top:0">Management oder Sales <input type="checkbox" id="ms" checked></label>
+      <p class="mute" style="margin:6px 0 0">Nur dann gilt die 30-km-Regel. Sonst ist jede Kundenfahrt abrechenbar.</p>
+    </div>
+    <h3>Orte</h3>
+    <div class="card">
+      <p class="lbl" style="margin-top:0">Büro (Zürich)</p>
+      <div class="inbox"><label for="office" class="hide">Büro-Adresse</label><input id="office" placeholder="Strasse Nr, PLZ Zürich"></div>
+      <p class="ok" id="officeOk" style="margin:6px 2px 0;font-size:13px"></p>
+      <button class="ghost" data-here="office" style="margin-top:8px;width:100%">Aktuellen Standort als Büro</button>
+      <p class="lbl">Zuhause</p>
+      <div class="inbox"><label for="home" class="hide">Wohnadresse</label><input id="home" placeholder="Strasse Nr, PLZ Ort"></div>
+      <p class="ok" id="homeOk" style="margin:6px 2px 0;font-size:13px"></p>
+      <button class="ghost" data-here="home" style="margin-top:8px;width:100%">Aktuellen Standort als Zuhause</button>
     </div>
     <div class="card">
-      <h2>So rechnet die App</h2>
-      <p>Luftlinie über 30 km ab Büro: Fahrt abrechenbar (Auto 0.75 CHF/km, ÖV-Billett in Perk). Innerhalb 30 km: durch die Pauschale gedeckt, auch Retourbillette.</p>
+      <label class="switch" style="margin-top:0">Bildschirm während Fahrt anlassen <input type="checkbox" id="awake" checked></label>
+      <p class="mute" style="margin:6px 0 0">Für genaueres GPS.</p>
+    </div>
+    <button class="go" id="saveSet">Speichern</button>
+    <h3>So rechnet die App</h3>
+    <div class="card">
+      <p>Luftlinie über 30 km ab Büro: abrechenbar (Auto 0.75 CHF/km, ÖV-Billett in Perk). Innerhalb 30 km: durch die Pauschale gedeckt, auch Retourbillette.</p>
       <p>Start ab Zuhause: gemessen ab Wohnort, aber nur wenn der Wohnort näher beim Kunden liegt als das Büro.</p>
-      <p>km fürs Auto: GPS-Strecke, wenn sie vollständig ist. Sonst die Route von OpenStreetMap. Du kannst die km immer anpassen.</p>
-      <p>Auto nur wenn es deutlich Zeit oder Geld spart.</p>
-      <p class="mute">Quelle: Expense Policy 2027, gültig ab 1.1.2027. Daten bleiben nur auf diesem iPhone. Exportiere das Logbuch regelmässig als CSV.</p>
+      <p>km fürs Auto: GPS-Strecke, wenn sie vollständig ist, sonst die Route. Du kannst die km immer anpassen. Auto nur, wenn es deutlich Zeit oder Geld spart.</p>
+      <p class="mute" style="margin:0">Quelle: Expense Policy 2027. Karten © OpenStreetMap. Daten bleiben nur auf diesem iPhone.</p>
     </div>
+    <h3>Sicherung</h3>
     <div class="card">
-      <h2>Sicherung</h2>
-      <p class="mute">Alle Fahrten als Datei sichern oder auf einem neuen iPhone wieder einlesen.</p>
       <div class="row">
-        <button class="small" id="backupBtn">Sicherung speichern</button>
-        <button class="small" id="restoreBtn" type="button">Sicherung laden</button>
-        <input type="file" id="restoreFile" accept=".json,application/json" class="hide">
+        <button class="ghost" id="backupBtn">Sicherung speichern</button>
+        <button class="ghost" id="restoreBtn" type="button">Sicherung laden</button>
       </div>
+      <input type="file" id="restoreFile" accept=".json,application/json" class="hide">
     </div>
   </section>
 </main>
 
 <nav>
-  <button data-v="fahrt" class="on">Fahrt</button>
-  <button data-v="log">Logbuch</button>
-  <button data-v="set">Einstellungen</button>
+  <button data-v="fahrt" class="on"><svg><use href="#i-road"/></svg>Fahrt</button>
+  <button data-v="log"><svg><use href="#i-list"/></svg>Logbuch</button>
+  <button data-v="set"><svg><use href="#i-gear"/></svg>Einstellungen</button>
 </nav>
 <div id="toast" class="hide" role="status"></div>
+<script src="vendor/leaflet.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

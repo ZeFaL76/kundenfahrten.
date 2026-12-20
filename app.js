@@ -66,7 +66,7 @@ function startTracking(t) {
   if (!navigator.geolocation || watchId !== null) return;
   watchId = navigator.geolocation.watchPosition(p => {
     const c = p.coords;
-    $('gDot').classList.add('live');
+    $('gDot').classList.add('on');
     $('gInfo').textContent = 'GPS aktiv, Genauigkeit ±' + Math.round(c.accuracy) + ' m';
     if (c.accuracy > 50) return;
     const pt = {lat: c.latitude, lon: c.longitude, ts: p.timestamp};
@@ -81,7 +81,7 @@ function startTracking(t) {
     $('gKm').textContent = (t.gpsKm || 0).toFixed(1);
     if (Date.now() - lastSave > 15000) { lastSave = Date.now(); save(); }
   }, e => {
-    $('gDot').classList.remove('live');
+    $('gDot').classList.remove('on');
     $('gInfo').textContent = e.code === 1 ? 'GPS nicht erlaubt. In den iPhone-Einstellungen unter Datenschutz > Ortungsdienste freigeben.' : 'GPS-Signal fehlt gerade.';
   }, {enableHighAccuracy: true, maximumAge: 5000, timeout: 30000});
   keepAwake();
@@ -89,7 +89,7 @@ function startTracking(t) {
 function stopTracking() {
   if (watchId !== null) navigator.geolocation.clearWatch(watchId);
   watchId = null;
-  $('gDot').classList.remove('live');
+  $('gDot').classList.remove('on');
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
 }
 async function keepAwake() {
@@ -121,8 +121,8 @@ async function computeDist(t) {
 }
 function evaluate(t) {
   if (t.officeAir == null) return null;
-  let center = 'Büro', radiusKm = t.officeAir;
-  if (t.from === 'home' && t.homeAir != null && t.homeAir < t.officeAir) { center = 'Wohnort'; radiusKm = t.homeAir; }
+  let center = 'Büro', radiusKm = t.officeAir, centerPt = settings.officePt;
+  if (t.from === 'home' && t.homeAir != null && t.homeAir < t.officeAir) { center = 'Wohnort'; radiusKm = t.homeAir; centerPt = settings.homePt; }
   const ms = t.ms !== false;
   const billable = !ms || radiusKm > RADIUS;
   const est = t.routeKm != null ? t.routeKm * (t.retour ? 2 : 1) : null;
@@ -132,7 +132,7 @@ function evaluate(t) {
   else if (est != null) { km = est; src = 'Route'; }
   km = km == null ? null : Math.round(km);
   const amount = t.mode === 'auto' && billable && km ? km * RATE : 0;
-  return {center, radiusKm, billable, ms, km, src, amount};
+  return {center, centerPt, radiusKm, billable, ms, km, src, amount};
 }
 function meals(t) {
   const out = [], s = new Date(t.start), e = t.end ? new Date(t.end) : null;
@@ -142,28 +142,50 @@ function meals(t) {
 }
 function calcHTML(t) {
   const kmIn = v => t.mode !== 'auto' ? '' :
-    '<label for="km_' + t.id + '">km total (anpassen falls nötig)</label><input id="km_' + t.id + '" data-km="' + t.id + '" inputmode="decimal" value="' + esc(v ?? '') + '">';
-  if (t.calc === 'busy') return '<p style="margin-top:12px"><span class="spin"></span>Distanz wird berechnet…</p>';
-  if (t.calc === 'notfound') return '<p style="margin-top:12px">Ziel nicht gefunden. Prüfe die Adresse und tippe auf „Distanz neu berechnen“.</p>' + kmIn(t.kmOverride);
-  if (t.calc === 'nooffice') return '<p style="margin-top:12px">Büro-Adresse fehlt. Trag sie in den Einstellungen ein.</p>' + kmIn(t.kmOverride);
-  if (t.calc === 'err') return '<p style="margin-top:12px">Kein Internet oder Dienst nicht erreichbar. Später „Distanz neu berechnen“ tippen.</p>' + kmIn(t.kmOverride);
+    '<label class="kmedit" for="km_' + t.id + '"><span>km total</span><input id="km_' + t.id + '" data-km="' + t.id + '" inputmode="decimal" value="' + esc(v ?? '') + '" placeholder="eintragen"></label>';
+  const msg = s => '<div class="verdict no" style="font-weight:500;font-size:15px">' + s + '</div>';
+  if (t.calc === 'busy') return msg('<span><span class="spin"></span>Distanz wird berechnet…</span>');
+  if (t.calc === 'notfound') return msg('Ziel nicht gefunden. Adresse prüfen und „Neu berechnen“ tippen.') + kmIn(t.kmOverride);
+  if (t.calc === 'nooffice') return msg('Büro-Adresse fehlt. Trag sie in den Einstellungen ein.') + kmIn(t.kmOverride);
+  if (t.calc === 'err') return msg('Kein Internet oder Dienst nicht erreichbar. Später „Neu berechnen“ tippen.') + kmIn(t.kmOverride);
   const r = evaluate(t); if (!r) return kmIn(t.kmOverride);
-  const kmTxt = r.km != null ? r.km + ' km × 0.75 = CHF ' + chf(r.amount) : 'km eintragen';
-  const verdict = !r.ms
-    ? (t.mode === 'auto' ? 'Abrechenbar: ' + kmTxt : 'Abrechenbar: Billett in Perk erfassen')
-    : r.billable
-      ? (t.mode === 'auto' ? 'Über 30 km: ' + kmTxt : 'Über 30 km: Billett' + (t.retour ? ' (auch Retour)' : '') + ' in Perk erfassen')
-      : 'Innerhalb 30 km: durch die Pauschale gedeckt, nicht abrechnen';
+  let head, sub;
+  if (!r.billable) { head = 'Innerhalb 30 km'; sub = 'Durch die Pauschale gedeckt, nicht abrechnen.'; }
+  else if (t.mode === 'auto') { head = r.km != null ? 'CHF ' + chf(r.amount) + ' abrechenbar' : 'Abrechenbar'; sub = (r.ms ? 'Über 30 km. ' : '') + (r.km != null ? r.km + ' km × 0.75 (' + r.src + ')' : 'km eintragen'); }
+  else { head = 'Billett in Perk erfassen'; sub = (r.ms ? 'Über 30 km' + (t.retour ? ', Retour inklusive.' : '.') : 'Kundenfahrt, normal abrechnen.'); }
   const m = meals(t);
-  return '<div class="verdict ' + (r.billable ? 'yes' : 'no') + '">' + esc(verdict) + '</div>' +
-    '<div class="kv">' +
-    '<span>Luftlinie ab ' + esc(r.center) + '</span><b>' + Math.round(r.radiusKm) + ' km</b>' +
-    (t.routeKm != null ? '<span>Route einfach</span><b>' + Math.round(t.routeKm) + ' km</b>' : '') +
-    (r.km != null && t.mode === 'auto' ? '<span>km gezählt (' + esc(r.src) + ')</span><b>' + r.km + ' km</b>' : '') +
-    (t.dest ? '<span>Ziel</span><b>' + esc(t.dest.name) + '</b>' : '') +
-    '</div>' + kmIn(t.kmOverride ?? r.km) +
-    (m.length ? '<p class="mute" style="margin-top:10px">Mögliche Spesen (mit Beleg): ' + esc(m.join(', ')) + '</p>' : '') +
-    (t.mode === 'auto' && r.billable ? '<p class="mute" style="margin-top:6px">Auto nur abrechenbar, wenn es deutlich Zeit oder Geld spart.</p>' : '');
+  return '<div class="verdict ' + (r.billable ? 'yes' : 'no') + '"><svg><use href="#' + (r.billable ? 'i-check' : 'i-circle') + '"/></svg><span>' + esc(head) + '<small>' + esc(sub) + '</small></span></div>' +
+    (r.ms && t.dest && r.centerPt ? '<div class="map" id="map_' + t.id + '"></div><div class="legend"><span><i style="background:#ff3b30"></i>30-km-Radius ab ' + esc(r.center) + '</span><span><i style="background:#0a84ff"></i>Ziel</span>' + (r.center === 'Büro' && settings.homePt && t.from === 'home' ? '<span><i style="background:#8e8e93"></i>Zuhause</span>' : '') + '</div>' : '') +
+    '<div class="stats"><div><span>Luftlinie</span><b>' + Math.round(r.radiusKm) + ' km</b></div>' +
+    '<div><span>Route einfach</span><b>' + (t.routeKm != null ? Math.round(t.routeKm) + ' km' : '–') + '</b></div>' +
+    '<div><span>Ziel</span><b style="font-size:14px">' + esc(t.dest ? t.dest.name.split(',').slice(-2, -1)[0] || t.dest.name : '–') + '</b></div></div>' +
+    kmIn(t.kmOverride ?? r.km) +
+    (m.length ? '<p class="mute" style="margin:12px 2px 0">Mögliche Spesen (mit Beleg): ' + esc(m.join(', ')) + '</p>' : '') +
+    (t.mode === 'auto' && r.billable ? '<p class="mute" style="margin:6px 2px 0">Auto nur abrechenbar, wenn es deutlich Zeit oder Geld spart.</p>' : '');
+}
+
+/* ---------- map ---------- */
+const maps = {};
+function drawMap(t, box) {
+  const el = box.querySelector('.map'); if (!el || !window.L) return;
+  const r = evaluate(t); if (!r || !r.centerPt || !t.dest) return;
+  if (maps[t.id]) { maps[t.id].remove(); delete maps[t.id]; }
+  const m = L.map(el, {zoomControl: false, attributionControl: true, scrollWheelZoom: false, zoomAnimation: false, fadeAnimation: false});
+  maps[t.id] = m; m.attributionControl.setPrefix(false);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '© OpenStreetMap'}).addTo(m);
+  const c = [r.centerPt.lat, r.centerPt.lon], d = [t.dest.lat, t.dest.lon];
+  L.circle(c, {radius: RADIUS * 1000, color: '#ff3b30', weight: 2, fillColor: '#ff3b30', fillOpacity: .1}).addTo(m);
+  L.polyline([c, d], {color: r.billable ? '#34c759' : '#ff3b30', weight: 3, dashArray: '6 8'}).addTo(m);
+  const pin = col => L.divIcon({className: '', html: '<div class="pin" style="background:' + col + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9]});
+  L.marker(c, {icon: pin('#ff3b30')}).addTo(m).bindTooltip(r.center);
+  if (r.center === 'Büro' && t.from === 'home' && settings.homePt) L.marker([settings.homePt.lat, settings.homePt.lon], {icon: pin('#8e8e93')}).addTo(m).bindTooltip('Zuhause');
+  L.marker(d, {icon: pin('#0a84ff')}).addTo(m).bindTooltip(Math.round(r.radiusKm) + ' km', {permanent: true, direction: 'top', offset: [0, -8]});
+  m.fitBounds(L.latLng(c).toBounds(RADIUS * 2000).extend(d), {padding: [18, 18]});
+}
+function setCalc(box, t) {
+  const sig = JSON.stringify([t.calc, t.dest, t.officeAir, t.homeAir, t.routeKm, t.kmOverride, t.end, t.end ? t.gpsKm : 0, settings.ms]);
+  if (box.dataset.sig === sig || box.contains(document.activeElement)) return;
+  box.dataset.sig = sig; box.innerHTML = calcHTML(t); drawMap(t, box);
 }
 
 /* ---------- render ---------- */
@@ -173,19 +195,24 @@ function render() {
   const a = activeTrip();
   $('newTrip').classList.toggle('hide', !!a);
   $('active').classList.toggle('hide', !a);
+  $('fTitle').textContent = a ? 'Unterwegs' : 'Neue Fahrt';
   if (a) {
-    $('aMode').textContent = a.mode === 'auto' ? 'Auto' : 'ÖV';
-    $('aTime').textContent = 'Start ' + fmtT(a.start) + (a.from === 'home' ? ' ab Zuhause' : a.from === 'buero' ? ' ab Büro' : '');
+    $('aMode').textContent = a.mode === 'auto' ? 'AUTO · LÄUFT' : 'ÖV · LÄUFT';
+    $('aTime').textContent = 'seit ' + fmtT(a.start) + (a.from === 'home' ? ' · ab Zuhause' : a.from === 'buero' ? ' · ab Büro' : '');
     $('aKunde').textContent = a.kunde;
     $('aZiel').textContent = a.ziel + (a.retour ? ' · hin und zurück' : ' · nur hin');
     $('gKm').textContent = (a.gpsKm || 0).toFixed(1);
-    const box = $('aCalc'); if (!box.contains(document.activeElement)) box.innerHTML = calcHTML(a);
+    setCalc($('aCalc'), a);
     $('done').classList.add('hide');
-  } else if (lastDone && trips[lastDone]) {
+  } else {
+    const ac = $('aCalc'); if (ac.innerHTML) { ac.innerHTML = ''; ac.dataset.sig = ''; }
+  }
+  if (!a && lastDone && trips[lastDone]) {
     const t = trips[lastDone], d = $('done');
-    if (!d.contains(document.activeElement)) d.innerHTML = '<div class="row" style="justify-content:space-between"><span class="ok">Fahrt gespeichert</span><button class="small" id="doneX">OK</button></div><h2 style="margin-top:8px">' + esc(t.kunde) + '</h2><p class="mute">' + fmtT(t.start) + ' bis ' + fmtT(t.end) + (t.gpsKm ? ' · GPS ' + t.gpsKm.toFixed(1) + ' km' : '') + '</p>' + calcHTML(t);
+    if (!d.querySelector('#doneCalc')) d.innerHTML = '<div class="row" style="justify-content:space-between"><span class="ok">✓ Fahrt gespeichert</span><button class="tdel" id="doneX" aria-label="Schliessen"><svg><use href="#i-x"/></svg></button></div><h2 style="margin-top:8px">' + esc(t.kunde) + '</h2><p class="mute" style="margin:2px 0 0">' + fmtT(t.start) + ' bis ' + fmtT(t.end) + (t.gpsKm ? ' · GPS ' + t.gpsKm.toFixed(1) + ' km' : '') + '</p><div id="doneCalc"></div>';
     d.classList.remove('hide');
-  } else $('done').classList.add('hide');
+    setCalc($('doneCalc'), t);
+  } else if (!a) { $('done').classList.add('hide'); $('done').innerHTML = ''; }
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === form.mode));
   document.querySelectorAll('#fromSeg button').forEach(b => b.classList.toggle('on', b.dataset.from === form.from));
   const ok = form.mode && $('kunde').value.trim() && $('ziel').value.trim();
@@ -199,7 +226,7 @@ function renderLog() {
   const all = Object.values(trips).sort((a, b) => b.start - a.start);
   const qs = [...new Set([qOf(Date.now()), ...all.map(t => qOf(t.start))])].sort().reverse();
   const sel = $('quarter'), cur = qs.includes(sel.value) ? sel.value : qs[0];
-  sel.innerHTML = qs.map(q => '<option value="' + q + '">' + q.replace('-', ' ') + '</option>').join('');
+  sel.innerHTML = qs.map(q => '<option value="' + q + '">' + q.replace('-Q', ' · Quartal ') + '</option>').join('');
   sel.value = cur;
   const list = all.filter(t => qOf(t.start) === cur);
   let km = 0, amt = 0, oev = 0;
@@ -207,13 +234,14 @@ function renderLog() {
   $('sKm').textContent = km; $('sChf').textContent = chf(amt); $('sOev').textContent = oev;
   $('tripList').innerHTML = list.length ? list.map(t => {
     const r = evaluate(t);
-    return '<div class="trip"><div class="row" style="justify-content:space-between"><b>' + esc(t.kunde) + '</b><span class="mute">' + fmtD(t.start) + '</span></div>' +
-      '<div class="mute">' + esc(t.ziel) + ' · ' + (t.mode === 'auto' ? 'Auto' : 'ÖV') + (t.retour ? ' · retour' : '') + (t.end ? '' : ' · läuft') + '</div>' +
-      '<div class="row" style="margin-top:6px;justify-content:space-between">' +
-      (r ? '<span class="tag' + (r.billable ? ' r' : '') + '">' + (r.billable ? (t.mode === 'auto' ? (r.km ?? '?') + ' km · CHF ' + chf(r.amount) : 'Billett in Perk') : 'Pauschale') + '</span>'
-         : '<button class="small" data-recalc="' + t.id + '">Distanz berechnen</button>') +
-      '<button class="small" data-del="' + t.id + '">Löschen</button></div></div>';
-  }).join('') : '<p class="mute">Noch keine Fahrten in diesem Quartal.</p>';
+    const right = !r ? '<button class="linkbtn" data-recalc="' + t.id + '">Berechnen</button>'
+      : !r.billable ? '<span class="mute" style="font-weight:600">Pauschale</span><small>' + Math.round(r.radiusKm) + ' km Luftl.</small>'
+      : t.mode === 'auto' ? 'CHF ' + chf(r.amount) + '<small>' + (r.km ?? '?') + ' km</small>' : 'Perk<small>Billett</small>';
+    return '<div class="trip"><div class="ticon' + (r && r.billable ? ' r' : '') + '"><svg><use href="#' + (t.mode === 'auto' ? 'i-car' : 'i-train') + '"/></svg></div>' +
+      '<div class="tmain"><b>' + esc(t.kunde) + '</b><span>' + fmtD(t.start).slice(0, 6) + ' · ' + esc(t.ziel) + (t.end ? '' : ' · läuft') + '</span></div>' +
+      '<div class="tright">' + right + '</div>' +
+      '<button class="tdel" data-del="' + t.id + '" aria-label="Löschen"><svg><use href="#i-x"/></svg></button></div>';
+  }).join('') : '<p class="mute" style="margin:0">Noch keine Fahrten in diesem Quartal.</p>';
 }
 function csv() {
   const cur = $('quarter').value;
@@ -239,8 +267,9 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   ['fahrt', 'log', 'set'].forEach(v => $('v-' + v).classList.toggle('hide', v !== b.dataset.v));
   scrollTo(0, 0);
+  Object.values(maps).forEach(m => m.invalidateSize());
 });
-$('modeSeg').onclick = e => { const m = e.target.dataset.mode; if (m) { form.mode = m; render(); } };
+$('modeSeg').onclick = e => { const m = e.target.closest('[data-mode]')?.dataset.mode; if (m) { form.mode = m; render(); } };
 $('fromSeg').onclick = e => { const f = e.target.dataset.from; if (f) { form.from = f; render(); } };
 $('kunde').oninput = $('ziel').oninput = render;
 $('startBtn').onclick = async () => {
@@ -265,7 +294,7 @@ $('cancelBtn').onclick = () => {
 };
 $('recalcBtn').onclick = () => { const t = activeTrip(); if (t) { t.dest = null; t.routeKm = null; computeDist(t); } };
 document.addEventListener('click', e => {
-  if (e.target.id === 'doneX') { lastDone = null; render(); }
+  if (e.target.closest && e.target.closest('#doneX')) { lastDone = null; render(); }
   const rc = e.target.dataset && e.target.dataset.recalc; if (rc && trips[rc]) computeDist(trips[rc]);
 });
 document.addEventListener('change', e => {
@@ -273,7 +302,7 @@ document.addEventListener('change', e => {
   const v = parseFloat(String(e.target.value).replace(',', '.'));
   trips[id].kmOverride = isNaN(v) ? null : v; e.target.blur(); save(); render();
 });
-$('tripList').onclick = e => { const id = e.target.dataset.del; if (!id) return; const b = e.target; if (b.dataset.c) { delete trips[id]; save(); render(); } else { b.dataset.c = 1; b.textContent = 'Sicher?'; } };
+$('tripList').onclick = e => { const b = e.target.closest('[data-del]'); if (!b) return; const id = b.dataset.del; if (b.dataset.c) { delete trips[id]; save(); render(); } else { b.dataset.c = 1; b.classList.add('c'); setTimeout(() => { delete b.dataset.c; b.classList.remove('c'); }, 3000); toast('Nochmals tippen zum Löschen'); } };
 $('quarter').onchange = renderLog;
 document.querySelectorAll('[data-here]').forEach(b => b.onclick = async () => {
   const k = b.dataset.here; b.textContent = 'Suche Standort…';
@@ -311,6 +340,7 @@ function fillSettings() { $('ms').checked = settings.ms !== false; $('office').v
 load(); fillSettings(); render();
 const a = activeTrip(); if (a) startTracking(a);
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-$('installHint').textContent = standalone ? 'Auto oder ÖV wählen, Kunde und Ziel eingeben, starten.' : 'Tipp: In Safari „Teilen“ > „Zum Home-Bildschirm“ tippen, dann läuft es wie eine App.';
+$('installHint').classList.toggle('hide', !!standalone);
+$('today').textContent = new Date().toLocaleDateString('de-CH', {weekday: 'short', day: 'numeric', month: 'long'});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
